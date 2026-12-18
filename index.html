@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conveyor Maintenance Simulator</title>
+  <meta name="claude:search" content="An interactive discrete-event simulation of a five-machine fulfillment-center conveyor line that compares run-to-failure with preventive maintenance. You adjust MTBF, MTTR, maintenance interval, technician crew size and costs, then watch machines break, starve and get repaired, and read availability, throughput, downtime and cost results with Monte Carlo confidence intervals. Dark operations-analytics dashboard, similar to a reliability engineering or maintenance planning tool.">
+  <meta name="description" content="Discrete-event simulation of a five-machine conveyor line comparing run-to-failure and preventive maintenance strategies.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-row">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="18" width="28" height="6" rx="3"/><circle cx="7" cy="21" r="1.6"/><circle cx="16" cy="21" r="1.6"/><circle cx="25" cy="21" r="1.6"/><rect x="6" y="8" width="8" height="8" rx="1.5"/><rect x="17" y="10" width="7" height="6" rx="1.5"/></svg>
+        <div>
+          <h1>Conveyor Maintenance Simulator</h1>
+          <p class="sub">Fix machines when they break, or service them on a schedule? A simulation that finds out.</p>
+        </div>
+      </div>
+      <nav class="links">
+        <a href="tests/index.html">Run tests</a>
+        <a href="https://github.com/polosgrave-st/conveyor-maintenance-simulator">Source code</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap layout">
+    <aside class="controls" id="controls" aria-label="Simulation settings">
+      <!-- rendered by ui.js -->
+    </aside>
+
+    <main class="content">
+      <section class="verdict" aria-live="polite">
+        <h2 id="verdict-title">Running simulation…</h2>
+        <p id="verdict-sub"></p>
+      </section>
+
+      <section class="steps" aria-label="How it works">
+        <div class="step">
+          <svg viewBox="0 0 48 24" aria-hidden="true"><rect x="1" y="7" width="8" height="10" rx="2"/><rect x="20" y="7" width="8" height="10" rx="2"/><rect x="39" y="7" width="8" height="10" rx="2"/><path d="M10 12h9M29 12h9"/></svg>
+          <div><b>5 machines in a row</b><span>Packages flow Induction → Merge → Sorter → Scan &amp; Label → Outbound.</span></div>
+        </div>
+        <div class="step">
+          <svg viewBox="0 0 48 24" aria-hidden="true"><path class="bolt" d="M26 2 16 14h7l-3 8 11-13h-7z"/></svg>
+          <div><b>Machines break at random</b><span>Technicians fix them. When one stops, the machines around it can get stuck too.</span></div>
+        </div>
+        <div class="step">
+          <svg viewBox="0 0 48 24" aria-hidden="true"><circle class="c1" cx="15" cy="12" r="7"/><circle class="c2" cx="33" cy="12" r="7"/></svg>
+          <div><b>Two plans, same bad luck</b><span><i class="sw rtf"></i>Fix when broken vs <i class="sw pm"></i>service on a schedule. Both face the exact same breakdowns.</span></div>
+        </div>
+      </section>
+
+      <section class="kpis" id="kpis" aria-label="Key results"></section>
+
+      <section class="panel line-panel">
+        <div class="panel-head">
+          <div>
+            <h3>Watch the line run</h3>
+            <p class="hint">Packages move left to right. The brown bars are packages waiting on the belt, so one broken machine doesn't stop everything right away.</p>
+          </div>
+          <div class="seg" role="tablist" aria-label="Strategy shown">
+            <button type="button" role="tab" data-view="RTF">Fix when broken</button>
+            <button type="button" role="tab" data-view="PM">Scheduled service</button>
+          </div>
+        </div>
+        <div class="line" id="line"></div>
+        <div class="playback">
+          <button type="button" id="play" class="btn icon" aria-label="Play">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-glyph" d="M8 5v14l11-7z"/></svg>
+          </button>
+          <input type="range" id="scrub" min="0" max="1000" step="1" value="0" aria-label="Simulation time">
+          <select id="speed" aria-label="Playback speed">
+            <option value="12">12 h/s</option>
+            <option value="48" selected>48 h/s</option>
+            <option value="200">200 h/s</option>
+          </select>
+        </div>
+        <div class="clock" id="clock"></div>
+        <p class="hint tl-hint">Every machine across the whole run. Red = broken, blue = being serviced, yellow = stuck waiting on a neighbor. Click or drag to jump.</p>
+        <canvas id="timeline" height="150" aria-label="State timeline of each machine"></canvas>
+        <ul class="legend" id="state-legend"></ul>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h3>Side by side</h3>
+            <p class="hint">Same machines, same bad luck. Only the maintenance plan changes. Green marks the better number.</p>
+          </div>
+        </div>
+        <div class="compare-grid">
+          <div class="table-wrap"><table class="compare stack" id="compare-table"></table></div>
+          <div class="chart-card">
+            <h4>Where the money goes</h4>
+            <div id="cost-chart"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="charts">
+        <div class="panel chart-card">
+          <h4>How much each machine worked</h4>
+          <p class="hint">Share of the time it was actually moving packages.</p>
+          <div id="util-chart"></div>
+        </div>
+        <div class="panel chart-card">
+          <h4>What each machine spent its time doing <span class="tag" id="breakdown-tag"></span></h4>
+          <p class="hint">Each bar is the whole run. The number is hours it was down.</p>
+          <div id="breakdown-chart"></div>
+        </div>
+        <div class="panel chart-card">
+          <h4>Packages shipped</h4>
+          <p class="hint">Compared with the most the line could ever ship.</p>
+          <div id="throughput-chart"></div>
+        </div>
+        <div class="panel chart-card">
+          <h4>Repair crew</h4>
+          <p class="hint">How busy they were, and how long broken machines waited for them.</p>
+          <div id="tech-chart"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h3>Was it luck? Run it again</h3>
+            <p class="hint">The result above is one possible 12 weeks. This reruns both plans many times with different random breakdowns. If one plan wins every time, it's real.</p>
+          </div>
+          <div class="mc-actions">
+            <div class="seg" id="reps" role="radiogroup" aria-label="Number of replications">
+              <button type="button" data-reps="10">10</button>
+              <button type="button" data-reps="50" class="on">50</button>
+              <button type="button" data-reps="100">100</button>
+              <button type="button" data-reps="500">500</button>
+            </div>
+            <button type="button" class="btn primary" id="run-mc">Run it</button>
+          </div>
+        </div>
+        <div class="progress" id="mc-progress" hidden><div></div></div>
+        <div id="mc-results"><p class="empty">Pick how many runs, then press Run it. 50 takes about a second.</p></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h3>How often should we service?</h3>
+            <p class="hint">Too often wastes time and parts. Too rarely and machines break first. The cheapest schedule is somewhere in between. Each point averages 10 runs.</p>
+          </div>
+          <div class="mc-actions">
+            <button type="button" class="btn" id="run-crew">How many technicians?</button>
+            <button type="button" class="btn primary" id="run-sweep">Find the best schedule</button>
+          </div>
+        </div>
+        <div class="progress" id="sweep-progress" hidden><div></div></div>
+        <div class="sweep-grid">
+          <div id="sweep-chart" class="sweep"><p class="empty">Tries servicing every 10, 20, 30 … up to 150 hours and plots the average cost of each.</p></div>
+          <div id="crew-chart" class="sweep"><p class="empty">Tries 1 to 6 technicians with both plans. More people means less waiting but more pay.</p></div>
+        </div>
+        <p id="sweep-note" class="note"></p>
+      </section>
+
+      <details class="panel assumptions">
+        <summary><h3>How the model works</h3><span class="hint">The engineering details and assumptions behind every number</span></summary>
+        <div class="assume-grid" id="assumptions"></div>
+      </details>
+
+      <footer class="foot">
+        Built by Yousif Abdelbagi · Industrial &amp; Systems Engineering, Texas A&amp;M University ·
+        Plain HTML, CSS and JavaScript, no libraries.
+      </footer>
+    </main>
+  </div>
+
+  <script src="js/random.js"></script>
+  <script src="js/eventQueue.js"></script>
+  <script src="js/machine.js"></script>
+  <script src="js/sim.js"></script>
+  <script src="js/statistics.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
